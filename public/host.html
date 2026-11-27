@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rank Together — Host</title>
+<style>
+  :root { --bg:#14161b; --card:#1e222a; --line:#2e343f; --text:#e8eaf0; --dim:#8b93a3;
+          --accent:#6ea8ff; --good:#3ecf8e; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:18px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  #app { max-width:1280px; margin:0 auto; padding:20px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+  .brand { font-size:28px; font-weight:800; letter-spacing:.01em; }
+  .dim { color:var(--dim); }
+  .pill { padding:8px 16px; border-radius:999px; background:#2a303b; border:1px solid var(--line); font-weight:600; white-space:nowrap; }
+  .pill.live { border-color:var(--accent); color:var(--accent); }
+  .pill.off { border-color:var(--bad); color:var(--bad); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px; margin-bottom:16px; }
+  h2 { margin:0 0 12px; font-size:15px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); }
+  .hidden { display:none !important; }
+
+  /* confirmed panel: one tile per rank */
+  #confirmed { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; }
+  .slot { background:#171a20; border:1px dashed var(--line); border-radius:12px; padding:10px 14px; min-height:84px; }
+  .slot .r { font-size:14px; font-weight:700; color:var(--dim); }
+  .slot .v { font-size:22px; font-weight:800; color:var(--dim); overflow-wrap:anywhere; line-height:1.2; margin-top:2px; }
+  .slot.filled { border:1px solid var(--good); }
+  .slot.filled .v { color:var(--good); }
+  .slot.fresh { background:rgba(62,207,142,.16); }
+
+  /* lobby seats + submission tiles */
+  .big { font-size:56px; font-weight:800; line-height:1; margin:2px 0 14px; }
+  .big small { font-size:24px; color:var(--dim); font-weight:600; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; }
+  .tile { background:#262b35; border:1px solid var(--line); border-radius:14px; padding:16px 18px; display:flex; align-items:center; gap:12px; min-height:76px; }
+  .tile .nm { font-size:26px; font-weight:700; overflow-wrap:anywhere; flex:1; line-height:1.2; }
+  .tile.empty { background:transparent; border-style:dashed; color:var(--dim); }
+  .tile.empty .nm { font-size:20px; font-weight:500; }
+  .tile.done { border-color:var(--good); background:rgba(62,207,142,.12); }
+  .tile .st { font-size:18px; font-weight:700; white-space:nowrap; color:var(--dim); }
+  .tile.done .st { color:var(--good); }
+  .dot { width:12px; height:12px; border-radius:50%; background:var(--dim); flex:none; }
+  .dot.on { background:var(--good); }
+
+  /* results grid */
+  #grid { display:grid; gap:8px; }
+  #grid .cell { display:flex; align-items:center; justify-content:center; text-align:center; padding:12px 8px; border-radius:12px; background:#262b35; font-size:clamp(15px, 1.9vw, 24px); font-weight:700; line-height:1.2; overflow-wrap:anywhere; }
+  #grid .cell.agree { background:rgba(62,207,142,.2); color:var(--good); outline:2px solid var(--good); }
+  #grid .hd { background:none; font-size:clamp(16px, 2vw, 26px); font-weight:800; padding:4px 0 8px; }
+  #grid .rk { background:none; color:var(--dim); font-size:22px; }
+  .note { margin-top:12px; color:var(--dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div>
+      <div class="brand">Rank Together</div>
+      <div class="dim" id="sub">Host screen</div>
+    </div>
+    <div class="pill" id="conn">Connecting…</div>
+  </header>
+
+  <section class="card hidden" id="confirmedCard">
+    <h2>Confirmed outcome</h2>
+    <div id="confirmed"></div>
+  </section>
+
+  <!-- LOBBY -->
+  <section class="card" id="lobby">
+    <h2>Players</h2>
+    <div class="big"><span id="count">0</span> <small id="max"></small></div>
+    <div class="tiles" id="seats"></div>
+    <div class="note" id="lobbyNote"></div>
+  </section>
+
+  <!-- ROUND IN PROGRESS -->
+  <section class="card hidden" id="collecting">
+    <h2 id="collectTitle"></h2>
+    <div class="big"><span id="subCount">0</span> <small id="subMax"></small> <small>submitted</small></div>
+    <div class="tiles" id="subs"></div>
+  </section>
+
+  <!-- RESULTS -->
+  <section class="card hidden" id="reveal">
+    <h2 id="revealTitle"></h2>
+    <div id="grid"></div>
+    <div class="note" id="revealNote"></div>
+  </section>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+// Read-only presenter view. It never joins as a player, holds no seat, and has no controls.
+const $ = (s) => document.querySelector(s);
+const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const socket = io();
+let S = null;
+socket.on('connect', () => { setConn(true); socket.emit('watch'); }); // ask for the current state (also after a reconnect)
+socket.on('disconnect', () => setConn(false));
+socket.on('state', (st) => { S = st; render(); });
+
+function setConn(ok) {
+  const el = $('#conn');
+  el.textContent = ok ? 'Live' : 'Disconnected, retrying…';
+  el.className = 'pill ' + (ok ? 'live' : 'off');
+}
+
+function render() {
+  const lobby = S.phase === 'lobby';
+  show('#lobby', lobby);
+  show('#collecting', S.phase === 'collecting');
+  show('#reveal', S.phase === 'revealed');
+  show('#confirmedCard', !lobby);
+
+  $('#sub').textContent =
+    lobby ? 'Host screen · Waiting for players'
+    : S.phase === 'collecting' ? `Host screen · Round ${S.round}`
+    : `Host screen · Round ${S.round} results`;
+
+  // confirmed panel (updates live, including the admin's changes)
+  const fresh = S.reveal ? S.reveal.agreed : [];
+  $('#confirmed').innerHTML = S.confirmed.map((v, i) =>
+    `<div class="slot ${v ? 'filled' : ''} ${fresh.includes(i) ? 'fresh' : ''}">
+       <div class="r">Rank ${i + 1}</div><div class="v">${v ? esc(v) : '–'}</div></div>`).join('');
+
+  if (lobby) {
+    $('#count').textContent = S.players.length;
+    $('#max').textContent = `/ ${S.maxPlayers} players`;
+    const seats = S.players.map((p) =>
+      `<div class="tile"><span class="dot ${p.connected ? 'on' : ''}"></span>
+         <span class="nm">${esc(p.name)}${p.admin ? ' 👑' : ''}</span></div>`);
+    for (let i = S.players.length; i < S.maxPlayers; i++) seats.push('<div class="tile empty"><span class="nm">Waiting for player…</span></div>');
+    $('#seats').innerHTML = seats.join('');
+    $('#lobbyNote').textContent = `${S.choices.length} choices in play. Each player ranks their top ${S.rankSize}. 👑 = admin, starts the game.`;
+  }
+
+  if (S.phase === 'collecting') {
+    const done = S.players.filter((p) => p.submitted).length;
+    $('#collectTitle').textContent = `Round ${S.round}: players are ranking their top ${S.rankSize}`;
+    $('#subCount').textContent = done;
+    $('#subMax').textContent = `/ ${S.players.length}`;
+    $('#subs').innerHTML = S.players.map((p) =>
+      `<div class="tile ${p.submitted ? 'done' : ''}">
+         <span class="dot ${p.connected ? 'on' : ''}"></span>
+         <span class="nm">${esc(p.name)}${p.admin ? ' 👑' : ''}</span>
+         <span class="st">${p.submitted ? '✓ Submitted' : 'Thinking…'}</span></div>`).join('');
+  }
+
+  if (S.phase === 'revealed' && S.reveal) {
+    $('#revealTitle').textContent = `Round ${S.reveal.round} results`;
+    const g = $('#grid');
+    g.style.gridTemplateColumns = `70px repeat(${S.players.length}, minmax(0, 1fr))`;
+    let html = '<div class="cell hd"></div>' +
+      S.players.map((p) => `<div class="cell hd">${esc(p.name)}${p.admin ? ' 👑' : ''}</div>`).join('');
+    for (let r = 0; r < S.rankSize; r++) {
+      const agree = S.reveal.agreed.includes(r);
+      html += `<div class="cell rk">${r + 1}</div>` +
+        S.players.map((p) => `<div class="cell ${agree ? 'agree' : ''}">${esc(S.reveal.orders[p.id][r])}</div>`).join('');
+    }
+    g.innerHTML = html;
+    const n = S.reveal.agreed.length;
+    $('#revealNote').textContent = n
+      ? `Green = everyone agreed (${n} rank${n === 1 ? '' : 's'} confirmed this round).`
+      : 'No rank was agreed by everyone this round.';
+  }
+}
+</script>
+</body>
+</html>

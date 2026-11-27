@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+
+# Local settings and secrets (.env.example stays committed)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# AI assistant files and folders
+.claude/
+.agent/
+.agents/
+.cursor/
+.windsurf/
+.aider*
+.continue/
+.codex/
+.gemini/
+.copilot/
+.github/copilot-instructions.md
+CLAUDE.local.md
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local scratch, archives and build output
+tmp/
+temp/
+*.zip
+coverage/

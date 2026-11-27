@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rank Together</title>
+<style>
+  :root { --bg:#14161b; --card:#1e222a; --line:#2e343f; --text:#e8eaf0; --dim:#8b93a3;
+          --accent:#6ea8ff; --good:#3ecf8e; --warn:#f5b84b; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  #app { max-width:640px; margin:0 auto; padding:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  h2 { margin:0 0 8px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  .hidden { display:none !important; }
+  .row { display:flex; align-items:center; gap:8px; }
+  .grow { flex:1; }
+  .dim { color:var(--dim); font-size:14px; }
+  button { font:inherit; color:var(--text); background:#2a303b; border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--accent); color:#0b1220; border:none; font-weight:600; }
+  button.danger { color:var(--bad); }
+  button.wide { width:100%; padding:12px; margin-top:10px; }
+  input { width:100%; font:inherit; color:var(--text); background:#2a303b; border:1px solid var(--line); border-radius:8px; padding:12px; }
+  select { font:inherit; color:var(--text); background:#2a303b; border:1px solid var(--line); border-radius:8px; padding:8px; }
+
+  /* confirmed panel */
+  #confirmed { display:grid; grid-template-columns:1fr; gap:6px; }
+  .slot { display:flex; align-items:center; gap:10px; background:#171a20; border:1px dashed var(--line); border-radius:8px; padding:6px 10px; }
+  .slot .r { width:26px; font-size:13px; font-weight:700; color:var(--dim); }
+  .slot .v { font-size:17px; font-weight:700; color:var(--dim); }
+  .slot.filled { border:1px solid var(--good); }
+  .slot.filled .v { color:var(--good); }
+  .slot.fresh { background:rgba(62,207,142,.15); }
+
+  /* ordering list */
+  #orderList { list-style:none; margin:0; padding:0; }
+  #orderList li { display:flex; align-items:center; gap:10px; background:#262b35; border:1px solid var(--line);
+                  border-radius:10px; padding:14px 12px; margin-bottom:6px; cursor:grab;
+                  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #orderList .rank { width:22px; text-align:center; color:var(--dim); font-weight:700; }
+  #orderList .grip { font-size:22px; color:var(--dim); padding:0 4px; }
+  #orderList .nm { flex:1; min-width:0; }
+  #orderList .name { font-size:17px; font-weight:700; display:block; }
+  #orderList .tag { font-size:12px; color:var(--good); display:block; }
+  #orderList li.empty { background:transparent; border:1px dashed var(--line); color:var(--dim); cursor:default; }
+  #orderList .x { padding:4px 10px; color:var(--dim); font-size:16px; }
+  #pool { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:10px 14px; border-radius:999px; font-weight:600; text-align:left; }
+  .chip .tag { display:block; font-size:11px; font-weight:400; color:var(--good); }
+  .sortable-ghost { opacity:.4; }
+  .sortable-chosen { border-color:var(--accent) !important; }
+
+  /* reveal grid */
+  #revealGrid { display:grid; gap:6px; }
+  #revealGrid .cell { display:flex; align-items:center; justify-content:center; text-align:center; padding:8px 4px; border-radius:8px; background:#262b35; font-size:13px; font-weight:700; line-height:1.2; overflow-wrap:anywhere; }
+  #revealGrid .cell.agree { background:rgba(62,207,142,.2); color:var(--good); outline:1px solid var(--good); }
+  #revealGrid.dense { gap:4px; }
+  #revealGrid.dense .cell { font-size:12px; padding:8px 2px; }
+  #revealGrid .hd { background:none; font-size:13px; font-weight:600; padding:4px 0; }
+  #revealGrid .rk { background:none; color:var(--dim); font-size:14px; }
+
+  .seg { display:flex; gap:6px; margin:10px 0; }
+  .seg button.on { background:var(--accent); color:#0b1220; border:none; font-weight:600; }
+  .form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; }
+  .dot.on { background:var(--good); }
+  .plist div { padding:4px 0; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#3a4252; color:#fff; padding:8px 14px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:1; }
+  #toast.bad { background:var(--bad); }
+  hr { border:none; border-top:1px solid var(--line); margin:14px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div class="card">
+    <div class="row">
+      <div class="grow"><b id="who">Connecting…</b><div class="dim" id="phaseLine"></div></div>
+      <button id="renameBtn" class="hidden">Rename</button>
+    </div>
+  </div>
+
+  <div class="card hidden" id="nameCard">
+    <h2>Join the game</h2>
+    <input id="nameInput" maxlength="80" placeholder="Your name" autocomplete="off">
+    <button class="primary wide" id="joinBtn">Join</button>
+  </div>
+
+  <div class="card hidden" id="confirmedCard">
+    <h2>Confirmed outcome</h2>
+    <div id="confirmed"></div>
+  </div>
+
+  <!-- LOBBY -->
+  <div class="card hidden" id="lobby">
+    <h2>Lobby</h2>
+    <div class="plist" id="lobbyPlayers"></div>
+    <div class="dim" id="lobbyHint"></div>
+    <button class="primary wide hidden" id="startBtn">Start game</button>
+  </div>
+
+  <!-- COLLECTING -->
+  <div class="card hidden" id="collect">
+    <h2 id="collectTitle">Your ranking — 1 is best</h2>
+    <div class="dim" id="collectHelp" style="margin-bottom:8px"></div>
+    <ul id="orderList"></ul>
+    <div id="poolWrap">
+      <h2 style="margin-top:14px">Available choices — tap to add</h2>
+      <div id="pool"></div>
+    </div>
+    <button class="primary wide" id="submitBtn">Submit ranking</button>
+    <div class="dim" id="submitInfo" style="margin-top:8px"></div>
+  </div>
+
+  <!-- REVEALED -->
+  <div class="card hidden" id="reveal">
+    <h2 id="revealTitle">Round results</h2>
+    <div id="revealGrid"></div>
+    <div class="dim" style="margin-top:8px">Green = every player agreed on that rank (auto-confirmed).</div>
+  </div>
+
+  <div class="card hidden" id="adminBox">
+    <h2>Admin</h2>
+    <button class="primary wide" id="newRoundBtn" style="margin-top:0">Start new round</button>
+    <hr>
+    <div class="dim">Change a confirmed item (one change per round)</div>
+    <div class="seg">
+      <button id="modeSwap" class="on">Swap ranks</button>
+      <button id="modeSet">Set value</button>
+    </div>
+    <div class="form" id="swapForm">
+      Rank <select id="swA"></select> ↔ rank <select id="swB"></select>
+      <button id="swapBtn">Apply</button>
+    </div>
+    <div class="form hidden" id="setForm">
+      Rank <select id="setRank"></select> = <select id="setChoice"></select>
+      <button id="setBtn">Apply</button>
+    </div>
+    <div class="dim" id="changeNote" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card hidden" id="adminReset">
+    <button class="danger" id="resetBtn">Reset game (back to lobby)</button>
+  </div>
+
+</div>
+<div id="toast"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/sortable.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+
+// Identity: stored per browser. Add ?as=2 / ?as=3 to test several players in one browser.
+const as = new URLSearchParams(location.search).get('as');
+const KEY = 'rank_token' + (as ? '_' + as : '');
+let token = localStorage.getItem(KEY);
+if (!token) {
+  token = 'p' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  localStorage.setItem(KEY, token);
+}
+
+const NAMEKEY = 'rank_name' + (as ? '_' + as : '');
+let myName = localStorage.getItem(NAMEKEY) || '';
+let joined = !!myName;   // returning players (name already saved) rejoin automatically
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
+function doJoin() { if (joined) socket.emit('join', { token, name: myName }); }
+
+const socket = io();
+let S = null;           // latest server state
+let slots = [];         // my top-N draft: one entry per rank, '' = still empty
+let orderKey = '';      // which round the local ordering belongs to
+let adminBuilt = false;
+
+socket.on('connect', doJoin);
+socket.on('state', (st) => { S = st; render(); });
+socket.on('err', (m) => toast(m, true));
+
+if (!joined) show('#nameCard', true);
+$('#joinBtn').onclick = () => {
+  myName = $('#nameInput').value.trim();
+  joined = true;
+  doJoin();
+};
+const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const clip = (v) => (seg ? Array.from(seg.segment(v), (x) => x.segment) : Array.from(v)).slice(0, 20).join('');
+$('#nameInput').addEventListener('input', (e) => { const v = clip(e.target.value); if (v !== e.target.value) e.target.value = v; });
+$('#nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#joinBtn').click(); });
+$('#renameBtn').onclick = () => {
+  const n = prompt('Your name', myName);
+  if (n && n.trim()) socket.emit('rename', n.trim());
+};
+
+function toast(msg, bad) {
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('bad', !!bad); t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- ranking list (created once; sortable handles touch + mouse drag) ----------
+const ul = $('#orderList');
+Sortable.create(ul, {
+  animation: 150,
+  forceFallback: true,     // use Sortable's own touch/mouse drag instead of native HTML5 drag (unreliable on phones)
+  delay: 250,              // touch: press-and-hold briefly to start a drag, so swipes still scroll the page
+  delayOnTouchOnly: true,  // mouse drags start instantly
+  touchStartThreshold: 8,  // small finger wobble during the hold won't cancel it
+  filter: '.empty, .x',    // empty slots and the remove button can't start a drag
+  preventOnFilter: false,  // ...but taps on them still work
+  ghostClass: 'sortable-ghost',
+  chosenClass: 'sortable-chosen',
+  onEnd() {
+    slots = [...ul.children].map((li) => li.dataset.c || '');
+    setTimeout(renderRanking, 0);
+  },
+});
+
+function confirmedTag(c) {
+  const pos = S ? S.confirmed.indexOf(c) : -1;
+  return pos >= 0 ? 'confirmed #' + (pos + 1) : '';
+}
+
+function renderRanking() {
+  // the rank rows (RANK_SIZE of them): filled rows are draggable, empty rows wait for a tap below
+  ul.innerHTML = '';
+  slots.forEach((c, i) => {
+    const li = document.createElement('li');
+    li.dataset.c = c;
+    const rank = document.createElement('span'); rank.className = 'rank'; rank.textContent = i + 1;
+    li.append(rank);
+    if (!c) {
+      li.className = 'empty';
+      const t = document.createElement('span'); t.className = 'nm'; t.textContent = 'Empty — tap a choice below';
+      li.append(t);
+    } else {
+      const grip = document.createElement('span'); grip.className = 'grip'; grip.textContent = '⠿';
+      const nm = document.createElement('span'); nm.className = 'nm';
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = c;
+      const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = confirmedTag(c);
+      nm.append(name, tag);
+      const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove ' + c);
+      x.onclick = () => { slots[i] = ''; renderRanking(); };
+      li.append(grip, nm, x);
+    }
+    ul.append(li);
+  });
+
+  // everything not in the top-N sits in the pool; tap to put it in the first empty rank
+  const pool = $('#pool'); pool.innerHTML = '';
+  S.choices.filter((c) => !slots.includes(c)).forEach((c) => {
+    const b = document.createElement('button'); b.className = 'chip';
+    b.append(document.createTextNode(c));
+    const t = confirmedTag(c);
+    if (t) { const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = t; b.append(tag); }
+    b.onclick = () => {
+      const k = slots.indexOf('');
+      if (k < 0) return toast('Your top ' + S.rankSize + ' is full. Tap ✕ on one first.', true);
+      slots[k] = c;
+      renderRanking();
+    };
+    pool.append(b);
+  });
+  show('#poolWrap', pool.children.length > 0);
+  updateSubmit();
+}
+
+function updateSubmit() {
+  if (!S) return;
+  const filled = slots.filter(Boolean).length;
+  const btn = $('#submitBtn');
+  btn.disabled = filled < S.rankSize;
+  btn.textContent = filled < S.rankSize
+    ? `Pick ${S.rankSize - filled} more (${filled}/${S.rankSize})`
+    : (S.mySubmission ? 'Update submission' : 'Submit ranking');
+}
+$('#submitBtn').onclick = () => {
+  if (slots.some((c) => !c)) return;
+  socket.emit('submit', slots);
+  toast('Submitted');
+};
+$('#startBtn').onclick = () => socket.emit('start');
+$('#newRoundBtn').onclick = () => socket.emit('newRound');
+$('#resetBtn').onclick = () => { if (confirm('Reset the whole game back to the lobby?')) socket.emit('reset'); };
+
+// ---------- admin form ----------
+function buildAdmin() {
+  adminBuilt = true;
+  const ranks = Array.from({ length: S.rankSize }, (_, i) => `<option value="${i}">${i + 1}</option>`).join('');
+  ['#swA', '#swB', '#setRank'].forEach((id) => ($(id).innerHTML = ranks));
+  $('#swB').value = '1';
+  $('#setChoice').innerHTML = S.choices.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  $('#modeSwap').onclick = () => setMode('swap');
+  $('#modeSet').onclick = () => setMode('set');
+  $('#swapBtn').onclick = () => socket.emit('swap', { a: +$('#swA').value, b: +$('#swB').value });
+  $('#setBtn').onclick = () => socket.emit('setRank', { rank: +$('#setRank').value, choice: $('#setChoice').value });
+}
+function setMode(m) {
+  $('#modeSwap').classList.toggle('on', m === 'swap');
+  $('#modeSet').classList.toggle('on', m === 'set');
+  $('#swapForm').classList.toggle('hidden', m !== 'swap');
+  $('#setForm').classList.toggle('hidden', m !== 'set');
+}
+
+// ---------- main render ----------
+function render() {
+  if (!joined) {
+    ['#confirmedCard', '#lobby', '#collect', '#reveal', '#adminBox', '#adminReset', '#renameBtn'].forEach((s) => show(s, false));
+    show('#nameCard', true);
+    $('#who').textContent = 'Welcome';
+    $('#phaseLine').textContent = '';
+    return;
+  }
+  show('#nameCard', false);
+  show('#confirmedCard', true);
+  const me = S.players.find((p) => p.you);
+  show('#renameBtn', !!me);
+  if (me) { myName = me.name; localStorage.setItem(NAMEKEY, me.name); }
+
+  if (S.spectator) {
+    $('#who').textContent = 'Game full or already started';
+    $('#phaseLine').textContent = 'Ask the admin to reset the game, then reload this page.';
+  } else {
+    $('#who').textContent = me.name + (me.admin ? ' (admin)' : '');
+    $('#phaseLine').textContent =
+      S.phase === 'lobby' ? 'Lobby' : 'Round ' + S.round + (S.phase === 'revealed' ? ' — results' : '');
+  }
+
+  // confirmed panel
+  const fresh = S.reveal ? S.reveal.agreed : [];
+  $('#confirmed').innerHTML = S.confirmed.map((v, i) =>
+    `<div class="slot ${v ? 'filled' : ''} ${fresh.includes(i) ? 'fresh' : ''}">
+       <div class="r">#${i + 1}</div><div class="v">${v ? esc(v) : '–'}</div></div>`).join('');
+
+  // sections
+  show('#lobby', S.phase === 'lobby');
+  show('#collect', S.phase === 'collecting' && !S.spectator);
+  show('#reveal', S.phase === 'revealed');
+  show('#adminBox', S.phase === 'revealed' && S.isAdmin);
+  show('#adminReset', S.isAdmin && S.phase !== 'lobby');
+
+  if (S.phase === 'lobby') {
+    $('#lobbyPlayers').innerHTML = S.players.map((p) =>
+      `<div><span class="dot ${p.connected ? 'on' : ''}"></span>${esc(p.name)}${p.admin ? ' 👑' : ''}${p.you ? ' (you)' : ''}</div>`).join('');
+    $('#lobbyHint').textContent =
+      `${S.players.length}/${S.maxPlayers} players. ${S.choices.length} choices in play; each player ranks their top ${S.rankSize}. ` +
+      (S.isAdmin ? 'Start when everyone has joined.' : 'Waiting for the admin to start…');
+    show('#startBtn', S.isAdmin);
+  }
+
+  if (S.phase === 'collecting' && !S.spectator) {
+    const key = 'c:' + S.round;
+    if (key !== orderKey) {
+      orderKey = key;
+      slots = S.mySubmission ? [...S.mySubmission] : Array(S.rankSize).fill('');
+      $('#collectTitle').textContent = `Your top ${S.rankSize} — 1 is best`;
+      $('#collectHelp').textContent =
+        `Tap choices below to fill your top ${S.rankSize} (tap your favourite first). ` +
+        'Press and hold a row to drag it to a new rank; tap ✕ to remove one.';
+      renderRanking();
+    }
+    updateSubmit();
+    const done = S.players.filter((p) => p.submitted).length;
+    $('#submitInfo').textContent =
+      `${done}/${S.players.length} submitted. ` +
+      (S.mySubmission ? 'You can still change yours until everyone has submitted.' : '');
+  } else {
+    orderKey = '';
+  }
+
+  if (S.phase === 'revealed' && S.reveal) {
+    $('#revealTitle').textContent = 'Round ' + S.reveal.round + ' results';
+    const n = S.players.length;
+    const g = $('#revealGrid');
+    g.classList.toggle('dense', n >= 4); // 4 narrow columns on a phone: smaller text so names stay whole
+    g.style.gridTemplateColumns = `${n >= 4 ? 22 : 28}px repeat(${n}, minmax(0, 1fr))`;
+    let html = '<div class="cell hd"></div>' +
+      S.players.map((p) => `<div class="cell hd">${esc(p.name)}${p.admin ? ' 👑' : ''}${p.you ? '<br>(you)' : ''}</div>`).join('');
+    for (let r = 0; r < S.rankSize; r++) {
+      const agree = S.reveal.agreed.includes(r);
+      html += `<div class="cell rk">${r + 1}</div>` +
+        S.players.map((p) => `<div class="cell ${agree ? 'agree' : ''}">${esc(S.reveal.orders[p.id][r])}</div>`).join('');
+    }
+    g.innerHTML = html;
+    if (S.isAdmin && !adminBuilt) buildAdmin();
+    ['#swapBtn', '#setBtn', '#swA', '#swB', '#setRank', '#setChoice'].forEach((s) => ($(s).disabled = S.changeUsed));
+    $('#changeNote').textContent = S.changeUsed
+      ? 'Change used for this round. Start a new round to change again.'
+      : 'A choice can only appear once; setting it removes it from its old rank.';
+  }
+}
+</script>
+</body>
+</html>
